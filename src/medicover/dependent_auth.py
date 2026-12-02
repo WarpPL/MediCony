@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import requests
 
+from src.http_session import TimeoutSession
 from src.logger import log
 from src.medicover.auth import LoginError
 
@@ -26,7 +27,7 @@ class DependentAuthenticator:
         self.holder_client = holder_client
         self.target_mrn = str(target_mrn)
         self.alias = alias or self.target_mrn
-        self.session: requests.Session = requests.Session()
+        self.session: requests.Session = TimeoutSession()
         holder_headers = getattr(holder_client.authenticator, "headers", None) or {}
         self.headers = {
             "User-Agent": holder_headers.get("User-Agent", "Mozilla/5.0"),
@@ -73,7 +74,9 @@ class DependentAuthenticator:
         if not data["refresh_token"]:
             del data["refresh_token"]
         await asyncio.sleep(random.randint(0, 1))
-        response = self.session.post(TOKEN_URL, data=data, headers={"User-Agent": self.headers["User-Agent"]})
+        response = await asyncio.to_thread(
+            self.session.post, TOKEN_URL, data=data, headers={"User-Agent": self.headers["User-Agent"]}
+        )
         if response.status_code != 200:
             raise LoginError(
                 f"Token exchange to profile {self.alias} failed: HTTP {response.status_code} {response.text[:200]}"
@@ -93,7 +96,9 @@ class DependentAuthenticator:
             "client_id": "web",
         }
         try:
-            response = self.session.post(TOKEN_URL, data=data, headers={"User-Agent": self.headers["User-Agent"]})
+            response = await asyncio.to_thread(
+                self.session.post, TOKEN_URL, data=data, headers={"User-Agent": self.headers["User-Agent"]}
+            )
         except requests.RequestException as e:
             log.warning(f"Refreshing dependent profile {self.alias} token failed: {e}")
             return False
